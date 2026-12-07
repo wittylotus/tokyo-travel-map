@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>東京旅遊地圖 · Tokyo Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --paper:#f6f3ed; --ink:#1a1a1a; --mute:#7a766d; --line:#d9d4c8;
+    --hh:60px; --sbw:350px; --peek:58px;
+    --serif:"Noto Serif TC","Source Han Serif TC","Songti TC","PMingLiU",Georgia,serif;
+    --sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:var(--paper);color:var(--ink);font-family:var(--sans)}
+  #map{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;background:#ece8df}
+  button{font-family:inherit;color:inherit}
+
+  /* ---------- Header / filters ---------- */
+  header{position:fixed;top:0;left:0;right:0;height:var(--hh);z-index:1000;display:flex;align-items:center;gap:18px;
+    padding:0 18px;background:rgba(246,243,237,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--ink)}
+  .brand{font-family:var(--serif);white-space:nowrap;line-height:1.05}
+  .brand b{display:block;font-size:20px;font-weight:700;letter-spacing:.04em}
+  .brand small{font-size:10px;letter-spacing:.32em;color:var(--mute);font-family:var(--sans)}
+  .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1;padding:4px 2px}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border:1px solid var(--ink);border-radius:999px;
+    background:transparent;font-size:14px;letter-spacing:.06em;cursor:pointer;transition:background .15s,color .15s}
+  .chip i{width:10px;height:10px;border-radius:50%;background:var(--c,var(--ink));display:inline-block;border:1.5px solid #fff;box-shadow:0 0 0 1px var(--c,var(--ink))}
+  .chip em{font-style:normal;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+  .chip.on{background:var(--ink);color:var(--paper)}
+  .chip.on em{color:#bdb8ac}
+  .chip.on i{border-color:var(--ink)}
+
+  /* ---------- Sidebar / drawer ---------- */
+  aside{position:fixed;z-index:900;background:var(--paper);display:flex;flex-direction:column;min-height:0}
+  .handle{display:none}
+  .search{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+  .search label{display:block;font-size:10px;letter-spacing:.3em;color:var(--mute);margin-bottom:6px}
+  .search input{width:100%;height:44px;border:0;border-bottom:1.5px solid var(--ink);background:transparent;font:inherit;font-size:16px;padding:0 2px;outline:none;border-radius:0}
+  .search input::placeholder{color:#a8a396}
+  .meta{display:flex;justify-content:space-between;padding:8px 16px;font-size:12px;color:var(--mute);letter-spacing:.08em}
+  #list{list-style:none;margin:0;padding:0 0 24px;overflow-y:auto;flex:1;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  #list li{display:grid;grid-template-columns:14px 1fr auto;gap:2px 12px;align-items:start;padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer;min-height:56px}
+  #list li:hover,#list li.sel{background:#ebe6db}
+  #list li .dot{width:11px;height:11px;border-radius:50%;margin-top:6px;background:var(--c)}
+  #list li .nm{font-family:var(--serif);font-size:15px;font-weight:600;line-height:1.35;word-break:break-word}
+  #list li .nt{grid-column:2;font-size:12.5px;color:var(--mute);line-height:1.45}
+  #list li .tg{font-size:10.5px;letter-spacing:.14em;color:var(--mute);white-space:nowrap;padding-top:3px;text-align:right}
+  #list li .dist{display:block;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
+  .empty{padding:36px 16px;text-align:center;color:var(--mute);font-size:14px}
+
+  /* Desktop */
+  @media (min-width:769px){
+    aside{top:var(--hh);left:0;bottom:0;width:var(--sbw);border-right:1px solid var(--ink)}
+    .leaflet-top.leaflet-right{margin-top:calc(var(--hh) + 10px)}
+  }
+
+  /* Mobile */
+  @media (max-width:768px){
+    :root{--hh:56px}
+    header{padding:0 10px;gap:0}
+    .brand{display:none}
+    .chip{min-height:42px;padding:0 13px;font-size:14px}
+    aside{left:0;right:0;bottom:0;height:68dvh;height:68vh;border-top:1px solid var(--ink);
+      box-shadow:0 -8px 24px rgba(0,0,0,.12);transform:translateY(calc(100% - var(--peek)));transition:transform .28s cubic-bezier(.3,.8,.3,1);
+      padding-bottom:env(safe-area-inset-bottom)}
+    aside.open{transform:none}
+    .handle{display:flex;align-items:center;justify-content:space-between;width:100%;height:var(--peek);flex:none;border:0;background:transparent;padding:0 18px;cursor:pointer}
+    .handle span{font-family:var(--serif);font-size:16px;font-weight:600;letter-spacing:.06em}
+    .handle::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--line)}
+    .handle svg{width:20px;height:20px;transition:transform .28s}
+    aside.open .handle svg{transform:rotate(180deg)}
+    .leaflet-control-zoom{display:none}
+  }
+
+  /* ---------- GPS button ---------- */
+  #gps{position:fixed;z-index:850;right:16px;bottom:24px;height:48px;padding:0 16px 0 12px;display:flex;align-items:center;gap:8px;
+    background:var(--paper);border:1px solid var(--ink);border-radius:999px;font-size:14px;letter-spacing:.05em;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+  #gps svg{width:20px;height:20px}
+  #gps.on{background:var(--ink);color:var(--paper)}
+  #gps.busy svg{animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (max-width:768px){ #gps{bottom:calc(var(--peek) + 14px + env(safe-area-inset-bottom));transition:opacity .2s} body.drawer-open #gps{opacity:0;pointer-events:none} }
+
+  #toast{position:fixed;z-index:1100;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--paper);padding:11px 18px;border-radius:4px;
+    font-size:13px;letter-spacing:.04em;opacity:0;pointer-events:none;transition:.25s;max-width:86vw;text-align:center}
+  #toast.show{opacity:1;transform:translateX(-50%)}
+
+  /* ---------- Markers ---------- */
+  .pin{background:none;border:0}
+  .pin span{display:block;width:16px;height:16px;margin:11px;border-radius:50%;background:var(--c);border:2.5px solid #fff;
+    box-shadow:0 0 0 1px rgba(0,0,0,.45),0 2px 5px rgba(0,0,0,.25);transition:transform .15s}
+  .pin.hl span,.pin.act span{transform:scale(1.45)}
+  .me{background:none;border:0}
+  .me span{display:block;width:18px;height:18px;margin:3px;border-radius:50%;background:#1d6bf3;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3);animation:pulse 2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(29,107,243,.5)}70%{box-shadow:0 0 0 16px rgba(29,107,243,0)}100%{box-shadow:0 0 0 0 rgba(29,107,243,0)}}
+
+  /* ---------- Popup card ---------- */
+  .leaflet-popup-content-wrapper{border-radius:2px;background:var(--paper);color:var(--ink);box-shadow:0 8px 28px rgba(0,0,0,.25);border:1px solid var(--ink);padding:0}
+  .leaflet-popup-content{margin:0;width:260px!important}
+  .leaflet-popup-tip{background:var(--paper);border:1px solid var(--ink);box-shadow:none}
+  .leaflet-container a.leaflet-popup-close-button{top:6px;right:6px;width:32px;height:32px;font-size:22px;line-height:32px;color:var(--ink)}
+  .card{padding:18px 18px 16px}
+  .card .tag{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.2em;padding-bottom:3px;border-bottom:2px solid var(--c)}
+  .card .tag i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+  .card h3{font-family:var(--serif);font-size:19px;line-height:1.3;margin:12px 0 6px;font-weight:700;word-break:break-word}
+  .card p{margin:0 0 6px;font-size:13.5px;line-height:1.6;color:#4a463f}
+  .card .d{font-size:12px;color:var(--mute);margin-bottom:6px}
+  .card a.go{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;margin-top:12px;background:var(--ink);color:var(--paper)!important;
+    text-decoration:none;font-size:14px;letter-spacing:.08em;border-radius:2px}
+  .card a.go:active{opacity:.8}
+  .leaflet-control-attribution{font-size:10px;background:rgba(246,243,237,.85)!important}
+  @media (max-width:768px){ .leaflet-control-attribution{margin-bottom:var(--peek)} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><b>東京旅遊地圖</b><small>TOKYO · TRAVEL MAP</small></div>
+  <nav class="chips" id="chips" aria-label="分類篩選"></nav>
+</header>
+
+<div id="map"></div>
+
+<aside id="drawer">
+  <button class="handle" id="handle" aria-label="展開或收合地點清單">
+    <span id="handleTitle">地點清單</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>
+  </button>
+  <div class="search">
+    <label for="q">SEARCH · 搜尋</label>
+    <input id="q" type="search" placeholder="輸入地點名稱、備註或分類" autocomplete="off" enterkeyhint="search">
+  </div>
+  <div class="meta"><span id="count"></span><span id="distHint"></span></div>
+  <ul id="list"></ul>
+</aside>
+
+<button id="gps" aria-label="顯示我的目前位置">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
+  <span>我的位置</span>
+</button>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const places = [
+  { name: "FUEGUIA 1833 六本木店", category: "購物", lat: 35.6604, lng: 139.7292, note: "香水店（六本木新城）" },
+  { name: "FUEGUIA 1833 Ginza", category: "購物", lat: 35.6696, lng: 139.7640, note: "香水店（GINZA SIX）" },
+  { name: "MARUZEN Nihombashi", category: "購物", lat: 35.6808, lng: 139.7725, note: "丸善日本橋店（書店）" },
+  { name: "UNITED TOKYO 丸之內", category: "購物", lat: 35.6788, lng: 139.7634, note: "服飾店" },
+  { name: "UNITED TOKYO 神宮前", category: "購物", lat: 35.6687, lng: 139.7056, note: "服飾店" },
+  { name: "Forestgate Daikanyama TENOHA Building", category: "購物", lat: 35.6489, lng: 139.7031, note: "代官山商場" },
+  { name: "Hillside Terrace", category: "購物", lat: 35.6480, lng: 139.7003, note: "代官山複合式建築群" },
+  { name: "LIFE's Daikanyama store", category: "購物", lat: 35.6476, lng: 139.6989, note: "服飾選物店" },
+  { name: "1LDK aoyama", category: "購物", lat: 35.6642, lng: 139.7118, note: "青山服飾選物店" },
+  { name: "1LDK nakameguro", category: "購物", lat: 35.6448, lng: 139.6974, note: "中目黑服飾選物店" },
+  { name: "ARTS&SCIENCE Aoyama women flagship", category: "購物", lat: 35.6631, lng: 139.7138, note: "青山女裝旗艦店" },
+  { name: "ARTS&SCIENCE DAIKANYAMA", category: "購物", lat: 35.6484, lng: 139.7011, note: "代官山店" },
+  { name: "ARTS&SCIENCE &SHOP Aoyama", category: "購物", lat: 35.6635, lng: 139.7145, note: "青山選物店" },
+  { name: "SUPER A MARKET Aoyama", category: "購物", lat: 35.6645, lng: 139.7115, note: "青山大型選物商場" },
+  { name: "Carol", category: "購物", lat: 35.6672, lng: 139.7051, note: "神宮前服飾店" },
+  { name: "Baserange", category: "購物", lat: 35.6676, lng: 139.7061, note: "神宮前服飾店" },
+  { name: "JOHN MASON SMITH JANE SMITH STORE", category: "購物", lat: 35.6473, lng: 139.6985, note: "代官山服飾店" },
+  { name: "Bode", category: "購物", lat: 35.6638, lng: 139.7142, note: "青山服飾品牌店" },
+  { name: "AELU (gallery)", category: "購物", lat: 35.6669, lng: 139.6811, note: "代代木上原器皿藝廊與選物" },
+  { name: "Isetan Shinjuku", category: "購物", lat: 35.6916, lng: 139.7046, note: "伊勢丹新宿百貨" },
+  { name: "Dover Street Market Ginza", category: "購物", lat: 35.6713, lng: 139.7634, note: "銀座潮流精品百貨" },
+  { name: "エイチ ビューティー＆ユース (H BEAUTY&YOUTH)", category: "購物", lat: 35.6640, lng: 139.7126, note: "南青山選物旗艦店" },
+  { name: "FUEGUIA 1833 麻布台店", category: "購物", lat: 35.6612, lng: 139.7405, note: "香水店（麻布台之丘）" },
+  { name: "HARBS Azabudai Hills Store", category: "美食", lat: 35.6615, lng: 139.7408, note: "水果千層蛋糕咖啡廳" },
+  { name: "Akihabara Radio Kaikan", category: "購物", lat: 35.6980, lng: 139.7720, note: "秋葉原無線電會館" },
+  { name: "Azabudai Hills", category: "景點", lat: 35.6612, lng: 139.7405, note: "麻布台之丘地標商場" },
+  { name: "LUMINE Yūrakuchō", category: "購物", lat: 35.6738, lng: 139.7631, note: "有樂町商場" },
+  { name: "LOFT101 Shibuya - Bunny Girl Bar", category: "美食", lat: 35.6601, lng: 139.6983, note: "澀谷主題酒吧" },
+  { name: "Jojoen Tokyo Opera City", category: "美食", lat: 35.6831, lng: 139.6869, note: "敘敘苑燒肉（東京歌劇城53樓景觀）" },
+  { name: "Tokyo Station", category: "交通", lat: 35.6812, lng: 139.7671, note: "東京車站" },
+  { name: "Tokyo Tower", category: "景點", lat: 35.6586, lng: 139.7454, note: "東京鐵塔觀景台" },
+  { name: "Naka-meguro Sta.", category: "交通", lat: 35.6443, lng: 139.6991, note: "中目黑站" },
+  { name: "Harbs LUMINE Ikebukuro", category: "美食", lat: 35.7289, lng: 139.7103, note: "池袋店水果千層蛋糕" },
+  { name: "Naka-Meguro Park", category: "景點", lat: 35.6401, lng: 139.7042, note: "中目黑公園" },
+  { name: "Ginza Station", category: "交通", lat: 35.6712, lng: 139.7650, note: "銀座站" },
+  { name: "Roppongi Sta.", category: "交通", lat: 35.6628, lng: 139.7314, note: "六本木站" },
+  { name: "Minamiaoyama (南青山)", category: "景點", lat: 35.6646, lng: 139.7155, note: "南青山逛街區域" },
+  { name: "Aoyama-Itchome Station", category: "交通", lat: 35.6728, lng: 139.7241, note: "青山一丁目站" },
+  { name: "代官山", category: "景點", lat: 35.6481, lng: 139.7032, note: "代官山商圈" },
+  { name: "澀谷", category: "景點", lat: 35.6580, lng: 139.7016, note: "澀谷商圈" },
+  { name: "表參道之丘 (Omotesando Hills)", category: "購物", lat: 35.6673, lng: 139.7086, note: "表參道地標商場" },
+  { name: "秋葉原", category: "景點", lat: 35.6984, lng: 139.7731, note: "秋葉原商圈" },
+  { name: "teamLab Borderless 數位藝術美術館", category: "景點", lat: 35.6613, lng: 139.7406, note: "位於麻布台之丘" },
+  { name: "原宿站", category: "交通", lat: 35.6702, lng: 139.7027, note: "JR 原宿站" },
+  { name: "表參道車站", category: "交通", lat: 35.6652, lng: 139.7123, note: "東京地鐵表參道站" },
+  { name: "AFURI 新宿LUMINE", category: "美食", lat: 35.6894, lng: 139.6997, note: "柚子鹽拉麵（LUMINE 1 B2）" },
+  { name: "清澄白河站", category: "交通", lat: 35.6821, lng: 139.7988, note: "咖啡巡禮區域車站" },
+  { name: "Meiji Jingu (明治神宮)", category: "景點", lat: 35.6764, lng: 139.6993, note: "神社景點" },
+  { name: "Asagaya Shinmeigū (阿佐谷神明宮)", category: "景點", lat: 35.7061, lng: 139.6358, note: "以神明結手環聞名的神社" },
+  { name: "Negishi (ねぎし)", category: "美食", lat: 35.6912, lng: 139.7015, note: "牛舌定食專賣店（新宿一帶）" },
+  { name: "animate Ikebukuro Flagship Store", category: "購物", lat: 35.7302, lng: 139.7153, note: "安利美特池袋總店" },
+  { name: "GiGO Main Branch (池袋總本店)", category: "景點", lat: 35.7295, lng: 139.7145, note: "大型遊戲中心" },
+  { name: "Akihabara Electric Town", category: "購物", lat: 35.6984, lng: 139.7712, note: "秋葉原電器街" },
+  { name: "Nakano Station", category: "交通", lat: 35.7058, lng: 139.6658, note: "中野站（近中野百老匯）" },
+  { name: "Toggle hotel Suidobashi TOKYO", category: "住宿", lat: 35.7015, lng: 139.7511, note: "水道橋雙色設計飯店" },
+  { name: "Kanda Jinbocho (神田神保町)", category: "景點", lat: 35.6959, lng: 139.7576, note: "古書街與咖哩激戰區" },
+  { name: "Curry Bondy (歐風咖哩 ボンディ)", category: "美食", lat: 35.6957, lng: 139.7573, note: "神保町名店（神田古書中心2樓）" },
+  { name: "JUNKUDO Ikebukuro (淳久堂書店)", category: "購物", lat: 35.7278, lng: 139.7124, note: "池袋本店（大型書店）" },
+    { name: "HASUMI TOKYO (Tokyo Matcha Club)", category: "美食", lat: 35.6708, lng: 139.7105, note: "神宮前客製化手刷抹茶吧（256種風味配方）" },
+  { name: "Tonkatsu Maisen Aoyama (まい泉 青山本店)", category: "美食", lat: 35.6672, lng: 139.7115, note: "表參道人氣炸豬排老店" },
+  { name: "KIELO COFFEE ASAKUSA", category: "美食", lat: 35.7145, lng: 139.7868, note: "淺草北歐風格精品咖啡廳" },
+  { name: "LAMBERT", category: "美食", lat: 35.7024, lng: 139.6968, note: "新宿百人町古民家抹茶咖啡廳（內用需預約）" },
+  { name: "Uohide Shibuya Sakuragaoka (魚秀 渋谷桜丘店)", category: "美食", lat: 35.6562, lng: 139.7011, note: "澀谷櫻丘海鮮居酒屋" },
+  { name: "Matsunosuke (松之助 N.Y. 代官山店)", category: "美食", lat: 35.6478, lng: 139.7001, note: "代官山知名美式蘋果派與鬆餅專賣店" },
+  { name: "Ivy Place", category: "美食", lat: 35.6491, lng: 139.6997, note: "代官山蔦屋書店旁森林系早午餐與餐廳" },
+  { name: "Log Road Daikanyama", category: "美食", lat: 35.6508, lng: 139.7042, note: "代官山木造步道複合式美食街區" },
+  { name: "CIBI", category: "美食", lat: 35.7248, lng: 139.7634, note: "千駄木澳式早午餐與精品咖啡" },
+  { name: "Tas Yard", category: "美食", lat: 35.6766, lng: 139.7082, note: "千駄谷日式咖哩與手沖咖啡" },
+  { name: "Etsubo (笑壺)", category: "美食", lat: 35.6657, lng: 139.7402, note: "六本木一丁目人氣海鮮定食與丼飯" },
+  { name: "nephew", category: "美食", lat: 35.6681, lng: 139.6897, note: "代代木公園站旁三層樓咖啡館（晚上為餐酒館）" },
+  { name: "Cignale Vino e Pane", category: "美食", lat: 35.6292, lng: 139.6852, note: "學藝大學站預約制精緻義大利料理" },
+  { name: "Ramen Kamo to Negi (らーめん 鴨to葱)", category: "美食", lat: 35.7088, lng: 139.7745, note: "上野御徒町排隊鴨肉大蔥拉麵" },
+  { name: "AC HOUSE", category: "美食", lat: 35.6634, lng: 139.7235, note: "西麻布預約制日義創意無菜單料理" },
+  { name: "REC COFFEE Suidobashi", category: "美食", lat: 35.7008, lng: 139.7545, note: "福岡冠軍咖啡水道橋分店" },
+  { name: "Rec Coffee Shibuya East", category: "美食", lat: 35.6566, lng: 139.7068, note: "福岡冠軍咖啡澀谷東口店" },
+  { name: "HARBS (澀谷 Hikarie ShinQs 店)", category: "美食", lat: 35.6590, lng: 139.7035, note: "水果千層蛋糕（澀谷 Hikarie 4樓）" },
+  { name: "H.A.L. cafe", category: "美食", lat: 35.6528, lng: 139.6865, note: "池尻大橋 NY 復古風貝果早午餐與咖啡" },
+  { name: "Hone", category: "美食", lat: 35.6578, lng: 139.6948, note: "澀谷圓山町隱藏版小酒館（1F立飲、2F餐酒）" },
+  { name: "nadoya no katte", category: "美食", lat: 35.6725, lng: 139.6815, note: "代代木上原日式老宅庭院咖啡（僅五六日營業）" },
+  { name: "Kushiyaki Bistro Fukumimi Ginza (串焼ビストロ 福みみ 銀座店)", category: "美食", lat: 35.6718, lng: 139.7615, note: "銀座時尚串燒居酒屋" },
+  { name: "CENSU TOKYO", category: "美食", lat: 35.6712, lng: 139.7102, note: "神宮前港法日融合創意料理" },
+  { name: "PÄRLA PARLA", category: "美食", lat: 35.6722, lng: 139.7118, note: "神宮前大人系奢華可麗餅專門店" },
+  { name: "benchmark TOKYO", category: "美食", lat: 35.6788, lng: 139.7115, note: "千駄谷國立競技場對面極簡咖啡與台灣烏龍茶" },
+  { name: "Shabushabu yamawarau Omotesando (しゃぶしゃぶ 山笑ふ 表参道店)", category: "美食", lat: 35.6675, lng: 139.7112, note: "表參道一人一鍋精緻涮涮鍋" },
+  { name: "Shabu-shabu Yamawarau Ginza Branch (しゃぶしゃぶ 山笑ふ 銀座店)", category: "美食", lat: 35.6705, lng: 139.7652, note: "銀座一人一鍋精緻涮涮鍋" },
+  { name: "Blue Bottle Coffee Aoyama", category: "美食", lat: 35.6656, lng: 139.7135, note: "藍瓶咖啡青山店" },
+  { name: "Niigata Snow-Made Yakiniku Nikuine Roppongi Branch (新潟雪室熟成焼肉 にく稲 六本木店)", category: "美食", lat: 35.6632, lng: 139.7345, note: "六本木雪室熟成和牛燒肉" },
+   { name: "InterContinental Yokohama Pier 8 by IHG (橫濱Pier8洲際酒店)", category: "住宿", lat: 35.4561, lng: 139.6444, note: "橫濱新港碼頭三面環海5星級飯店（Yokohama Hammerhead 內）" },
+  { name: "DDD HOTEL", category: "住宿", lat: 35.6942, lng: 139.7828, note: "日本橋馬喰町極簡設計風格飯店（近馬喰町站）" },
+  { name: "Mitsui Garden Hotel Jingugaien Tokyo PREMIER (三井花園飯店神宮外苑東京普米爾)", category: "住宿", lat: 35.6785, lng: 139.7145, note: "國立競技場站旁飯店（附設大浴場與景觀陽台）" }
+];
+</script>
+<script>
+(function(){
+  "use strict";
+
+  /* ===== 分類設定 ===== */
+  var CATS = {
+    "購物":"#c4532f", "美食":"#d89a1b", "景點":"#2f7f6a", "交通":"#3b5b92", "住宿":"#7b4f93"
+  };
+  var ORDER = ["購物","美食","景點","交通","住宿"];
+  var FALLBACK = "#555555";
+  var colorOf = function(c){ return CATS[c] || FALLBACK; };
+
+  var isMobile = function(){ return window.matchMedia("(max-width:768px)").matches; };
+  var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(m){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]; }); };
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* ===== 地圖 ===== */
+  var map = L.map("map", { zoomControl:false, zoomSnap:0.25, tap:true });
+  L.control.zoom({ position:"topright" }).addTo(map);
+  /* 極簡淺灰底圖（Esri Light Gray Canvas，無需 API key）：街道線條 + 淡色標註 */
+  var ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+  L.tileLayer(ESRI + "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    maxNativeZoom:16, maxZoom:19,
+    attribution:'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, OpenStreetMap contributors'
+  }).addTo(map);
+  L.tileLayer(ESRI + "World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+    maxNativeZoom:16, maxZoom:19, pane:"shadowPane", opacity:.85
+  }).addTo(map);
+
+  var layer = L.layerGroup().addTo(map);
+
+  /* ===== 狀態 ===== */
+  var state = { cat:"全部", q:"" };
+  var user = null, userMarker = null, userCircle = null, watchId = null;
+  var items = places.map(function(p, i){
+    var marker = L.marker([p.lat, p.lng], {
+      icon: L.divIcon({ className:"pin", html:'<span style="--c:'+colorOf(p.category)+'"></span>', iconSize:[38,38], iconAnchor:[19,19], popupAnchor:[0,-14] }),
+      title: p.name, riseOnHover:true
+    });
+    marker.bindPopup(function(){ return cardHTML(p); }, {
+      maxWidth:290, minWidth:260, closeButton:true, autoPanPadding:L.point(24,24)
+    });
+    marker.on("popupopen", function(){ setActive(i); });
+    marker.on("popupclose", function(){ setActive(-1); });
+    return { id:i, p:p, marker:marker, li:null };
+  });
+
+  /* ===== 工具 ===== */
+  function mapsURL(p){ return "https://www.google.com/maps/search/?api=1&query=" + p.lat + "," + p.lng; }
+  function dist(a, b){
+    var R=6371000, r=Math.PI/180, dLat=(b.lat-a.lat)*r, dLng=(b.lng-a.lng)*r;
+    var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLng/2)*Math.sin(dLng/2);
+    return 2*R*Math.asin(Math.sqrt(x));
+  }
+  function fmt(m){ return m < 1000 ? Math.round(m/10)*10 + " m" : (m/1000).toFixed(m < 10000 ? 1 : 0) + " km"; }
+  function distText(p){ return user ? "距你 " + fmt(dist(user, p)) : ""; }
+  function toast(msg){
+    var t=$("toast"); t.textContent=msg; t.classList.add("show");
+    clearTimeout(toast._t); toast._t=setTimeout(function(){ t.classList.remove("show"); }, 3200);
+  }
+  function sbWidth(){ return isMobile() ? 0 : $("drawer").offsetWidth; }
+  function hh(){ return document.querySelector("header").offsetHeight; }
+
+  function cardHTML(p){
+    var c = colorOf(p.category), d = distText(p);
+    return '<div class="card" style="--c:'+c+'">'
+      + '<span class="tag"><i></i>'+esc(p.category)+'</span>'
+      + '<h3>'+esc(p.name)+'</h3>'
+      + (p.note ? '<p>'+esc(p.note)+'</p>' : '')
+      + (d ? '<div class="d">'+esc(d)+'</div>' : '')
+      + '<a class="go" href="'+mapsURL(p)+'" target="_blank" rel="noopener">開啟 Google Maps 導航 <span aria-hidden="true">→</span></a>'
+      + '</div>';
+  }
+
+  /* ===== 篩選列 ===== */
+  function buildChips(){
+    var present = {};
+    places.forEach(function(p){ present[p.category] = (present[p.category]||0) + 1; });
+    var cats = ORDER.filter(function(c){ return present[c]; })
+      .concat(Object.keys(present).filter(function(c){ return ORDER.indexOf(c) < 0; }));
+    var box = $("chips");
+    var all = ["全部"].concat(cats);
+    all.forEach(function(c){
+      var b = document.createElement("button");
+      b.className = "chip" + (c === "全部" ? " on" : "");
+      b.dataset.cat = c;
+      b.innerHTML = (c === "全部" ? "" : '<i style="--c:'+colorOf(c)+'"></i>') + esc(c) + ' <em>' + (c==="全部" ? places.length : present[c]) + '</em>';
+      b.addEventListener("click", function(){
+        state.cat = c;
+        Array.prototype.forEach.call(box.children, function(x){ x.classList.toggle("on", x === b); });
+        apply(true);
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /* ===== 清單 ===== */
+  function buildList(){
+    var ul = $("list");
+    items.forEach(function(it){
+      var li = document.createElement("li");
+      li.style.setProperty("--c", colorOf(it.p.category));
+      li.innerHTML = '<span class="dot"></span><span class="nm">'+esc(it.p.name)+'</span>'
+        + '<span class="tg">'+esc(it.p.category)+'<span class="dist"></span></span>'
+        + '<span class="nt">'+esc(it.p.note)+'</span>';
+      li.addEventListener("click", function(){ select(it); });
+      li.addEventListener("mouseenter", function(){ hl(it, true); });
+      li.addEventListener("mouseleave", function(){ hl(it, false); });
+      it.li = li; ul.appendChild(li);
+    });
+    var e = document.createElement("div"); e.className="empty"; e.id="empty"; e.textContent="找不到符合的地點"; e.hidden=true;
+    ul.parentNode.insertBefore(e, ul.nextSibling);
+  }
+  function hl(it, on){ var el = it.marker.getElement(); if(el) el.classList.toggle("hl", on); }
+  function setActive(id){
+    items.forEach(function(it){
+      var el = it.marker.getElement();
+      if(el) el.classList.toggle("act", it.id === id);
+      if(it.li) it.li.classList.toggle("sel", it.id === id);
+    });
+  }
+
+  function visible(it){
+    if(state.cat !== "全部" && it.p.category !== state.cat) return false;
+    var q = state.q.trim().toLowerCase();
+    if(!q) return true;
+    return (it.p.name + " " + it.p.note + " " + it.p.category).toLowerCase().indexOf(q) >= 0;
+  }
+
+  function fitPad(){
+    var m = isMobile();
+    return {
+      paddingTopLeft: L.point(sbWidth() + 36, hh() + 30),
+      paddingBottomRight: L.point(36, m ? 58 + 30 : 40)
+    };
+  }
+  function fitAll(list){
+    if(!list.length) return;
+    var pad = fitPad();
+    pad.maxZoom = 16;
+    map.fitBounds(L.latLngBounds(list.map(function(it){ return [it.p.lat, it.p.lng]; })), pad);
+  }
+
+  function apply(refit){
+    var shown = [];
+    layer.clearLayers();
+    items.forEach(function(it){
+      var v = visible(it);
+      it.li.hidden = !v;
+      if(v){ layer.addLayer(it.marker); shown.push(it); }
+    });
+    $("empty").hidden = shown.length > 0;
+    $("count").textContent = "共 " + shown.length + " 個地點";
+    $("handleTitle").textContent = "地點清單 · " + shown.length;
+    if(refit) fitAll(shown);
+  }
+
+  /* ===== 選取地點：flyTo + 開啟卡片 ===== */
+  function select(it){
+    if(isMobile()) toggleDrawer(false);
+    var zoom = Math.max(map.getZoom(), 17);
+    var target = L.latLng(it.p.lat, it.p.lng);
+    var off = sbWidth() / 2;                       // 讓點位落在「側邊欄以外」的可視區中央
+    var pt = map.project(target, zoom).subtract([off, 0]);
+    var center = map.unproject(pt, zoom);
+    var opened = false;
+    var open = function(){ if(opened) return; opened = true; it.marker.openPopup(); };
+    map.once("moveend", open);
+    setTimeout(open, 2200);
+    map.flyTo(center, zoom, { duration:1.1 });
+  }
+
+  /* ===== 手機底部抽屜 ===== */
+  function toggleDrawer(force){
+    var d = $("drawer");
+    var open = typeof force === "boolean" ? force : !d.classList.contains("open");
+    d.classList.toggle("open", open);
+    document.body.classList.toggle("drawer-open", open);
+  }
+  $("handle").addEventListener("click", function(){ toggleDrawer(); });
+  map.on("click", function(){ if(isMobile()) toggleDrawer(false); });
+
+  /* ===== 搜尋 ===== */
+  var composing = false;
+  $("q").addEventListener("compositionstart", function(){ composing = true; });
+  $("q").addEventListener("compositionend", function(e){ composing = false; state.q = e.target.value; apply(true); });
+  $("q").addEventListener("input", function(e){ if(composing) return; state.q = e.target.value; apply(true); });
+  $("q").addEventListener("keydown", function(e){ if(e.key === "Enter") e.target.blur(); });
+
+  /* ===== GPS ===== */
+  function updateDistances(){
+    items.forEach(function(it){
+      var s = it.li.querySelector(".dist");
+      s.textContent = user ? fmt(dist(user, it.p)) : "";
+    });
+    $("distHint").textContent = user ? "顯示與你的距離" : "";
+  }
+  function onPos(pos, first){
+    user = { lat:pos.coords.latitude, lng:pos.coords.longitude };
+    var ll = [user.lat, user.lng], acc = pos.coords.accuracy || 0;
+    if(!userMarker){
+      userMarker = L.marker(ll, { icon:L.divIcon({ className:"me", html:"<span></span>", iconSize:[24,24], iconAnchor:[12,12] }), interactive:false, zIndexOffset:2000 }).addTo(map);
+      userCircle = L.circle(ll, { radius:acc, color:"#1d6bf3", weight:1, fillColor:"#1d6bf3", fillOpacity:.08, interactive:false }).addTo(map);
+    } else { userMarker.setLatLng(ll); userCircle.setLatLng(ll).setRadius(acc); }
+    updateDistances();
+    var open = null; layer.eachLayer(function(m){ if(m.isPopupOpen && m.isPopupOpen()) open = m; });
+    if(open) open.getPopup().update();
+    $("gps").classList.remove("busy"); $("gps").classList.add("on");
+    if(first) centerOnUser();
+  }
+  function centerOnUser(){
+    if(!user) return;
+    var zoom = 15, pt = map.project([user.lat, user.lng], zoom).subtract([sbWidth()/2, 0]);
+    map.flyTo(map.unproject(pt, zoom), zoom, { duration:1 });
+  }
+  $("gps").addEventListener("click", function(){
+    if(user){ centerOnUser(); if(isMobile()) toggleDrawer(false); return; }
+    if(!navigator.geolocation){ toast("此瀏覽器不支援定位功能"); return; }
+    $("gps").classList.add("busy");
+    var first = true;
+    watchId = navigator.geolocation.watchPosition(function(pos){ onPos(pos, first); first = false; }, function(err){
+      $("gps").classList.remove("busy");
+      if(watchId != null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+      toast(err.code === 1 ? "定位權限被拒絕，請在瀏覽器設定中允許" : "無法取得目前位置，請稍後再試");
+    }, { enableHighAccuracy:true, maximumAge:5000, timeout:15000 });
+  });
+
+  /* ===== 初始化 ===== */
+  buildChips();
+  buildList();
+  apply(false);
+  fitAll(items);
+  window.addEventListener("resize", function(){ map.invalidateSize(); });
+})();
+</script>
+</body>
+</html>
